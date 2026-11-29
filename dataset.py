@@ -55,7 +55,9 @@ LIZENZ_NAME = "CC BY 4.0"                 # Schreibweise im Fliesstext, hier dan
 # Checkpoint mit Spekulation, als eigener Eintrag neben dem ohne) und
 # Qwen3.8-27B-FP8 kamen dazu. Nemotron-3-Nano-30B und Nemotron-3-Super wurden
 # ersetzt, nicht ergaenzt: beide liefen neu auf vLLM v0.27.1.
-ERWARTET = {"llm_local": 20, "llm_saas": 28, "guardrails": 5, "tts_de": 16, "t2i": 6}
+# 2026-11-29: Stand der Website (docs/summary.json: 83 LLM, 15 Guards, 28 TTS,
+# 13 Bild) — alle seit August gemessenen Modelle, zuletzt Kolibri-1.1.
+ERWARTET = {"llm_local": 46, "llm_saas": 37, "guardrails": 15, "tts_de": 28, "t2i": 13}
 
 _S, _F, _I, _B, _D = pa.string(), pa.float64(), pa.int32(), pa.bool_(), pa.date32()
 
