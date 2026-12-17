@@ -1089,6 +1089,11 @@ BILD_NICHT_KOMMERZIELL = {
                                   "keine Ausgaben zur Bewerbung umsatzbringender Produkte oder Dienste; "
                                   "die Bilder der Galerie sind im Rahmen dieser Evaluation entstanden "
                                   "und dienen nur dem Vergleich"),
+    "ideogram-4-6-non-commercial": ("Ideogram Non-Commercial Model Agreement (4.6)",
+                                    "nur nicht-kommerziell, fuer Unternehmen nur Test und Evaluation; "
+                                    "keine Ausgaben zur Bewerbung umsatzbringender Produkte oder Dienste; "
+                                    "die Bilder der Galerie sind im Rahmen dieser Evaluation entstanden "
+                                    "und dienen nur dem Vergleich"),
 }
 BILD_MIT_BEDINGUNGEN = {
     "flux-kommunity": ("FLUX Kommunity License v1.0",
