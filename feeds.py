@@ -89,6 +89,9 @@ GUARD_NAME = {
     "nemotron-3-5": "Nemotron-3.5-Content-Safety", "nemotron-3": "Nemotron-3-Content-Safety",
     "shieldstral": "Shieldstral-1.0-3B", "singguard-2b": "SingGuard-2b",
     "granite-switch-8b": "Granite-Switch-4.1-8B-Guardian", "granite-switch-30b": "Granite-Switch-4.1-30B-Guardian",
+    "granite-switch-4-2-8b": "Granite-Switch-4.2-8B-Guardian",
+    "granite-switch-4-2-probe-en": "Granite-Switch-4.2-8B-Probe-EN",
+    "granite-switch-4-2-probe-multi": "Granite-Switch-4.2-8B-Probe-Multi",
     **{f"qwen3guard-{art.lower()}-{groesse.lower().replace('.', '-')}": f"Qwen3Guard-{art}-{groesse}"
        for art in ("Gen", "Stream") for groesse in ("0.6B", "4B", "8B")},
     "laya-multilingual": "laya-multilingual",
