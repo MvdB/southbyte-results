@@ -1,8 +1,8 @@
 {
   "run": "2026-lokal-judge-claude-sonnet-5",
-  "date": "2026-12-19",
+  "date": "2026-12-20",
   "counts": {
-    "llm": 87,
+    "llm": 89,
     "guard": 18,
     "image": 14,
     "tts": 28
