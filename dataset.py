@@ -304,7 +304,7 @@ Endpoints in `served_model_ref`. Bei proprietären SaaS-Modellen gibt es keine
 HF-ID; dort ist `model_id` leer und nur `served_model_ref` gefüllt.
 
 {n_ok} von {len(ids)} IDs lösen gegen den Hub auf. Eine davon,
-`M-vdBerg/Mage-Flow` in `t2i`, ist ein privates Repo: die Zeile ist vollständig,
+Mage-Flow in `t2i`, ist ein privates Repo: die Zeile ist vollständig,
 der Link führt für Außenstehende ins Leere.
 
 ## Limitations
@@ -368,7 +368,7 @@ ihrer jeweiligen Anbieter.
 ```bibtex
 @misc{{southbyte_dgx_spark_eval,
   title  = {{DGX Spark Model Evaluations}},
-  author = {{van den Berg, Michael}},
+  author = {{{{SouthByte}}}},
   year   = {{2026}},
   url    = {{https://huggingface.co/datasets/{HF_REPO}}},
   note   = {{Single-machine evaluation, single judge; see Limitations}}

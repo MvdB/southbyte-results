@@ -26,7 +26,7 @@ identisch mit 401. Nachgemessen am 2026-08-16:
   ID                                     anonym   mit Token
   MvdB/definitiv-nicht-existent-xyz      401      404  (gibt es nicht)
   nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B  401      404  (gibt es auch nicht)
-  M-vdBerg/Mage-Flow                     401      200  (privat, existiert)
+  <privater Spiegel von Mage-Flow>       401      200  (privat, existiert)
 
 Die zweite Zeile stand hier eine Fassung lang als "gated, existiert" — geraten,
 nicht gemessen, und falsch. Genau dieser Fehler ist der Grund fuer Stufe 2:

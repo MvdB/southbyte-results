@@ -277,6 +277,17 @@ def image_dirs() -> dict:
     return out
 
 
+def image_ohne_karte() -> set[str]:
+    """Bildmodelle mit `karte: false`: privater Spiegel, ein Link fuehrte Besucher ins Leere
+    (Gegenstueck zu _load_ohne in southbyte-image/eval/make_docs.py)."""
+    try:
+        bloecke = re.split(r"\n\s*-\s*name:\s*", IMAGE_CONFIG.read_text(encoding="utf-8"))[1:]
+    except OSError:
+        return set()
+    return {b.split("\n", 1)[0].split("#")[0].strip().strip('"') for b in bloecke
+            if re.search(r"^\s+karte:\s*(false|nein|aus)\b", b, re.I | re.M)}
+
+
 # ── Feeds laden (unveraendert aus build_site.py) ─────────────────────────────
 def slugify(s) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(s).lower()).strip("-")
@@ -359,6 +370,37 @@ def load_tts() -> list[dict]:
                     "summary": {k: v for k, v in sm.items() if not privacy.ist_rohfeld(k)}})
     out.sort(key=lambda r: r["wer2"] if r["wer2"] is not None else 9)
     return out
+
+
+# Lauf-Label ohne Datum (southbyte-tts/results/asr_fleurs) → Eintrag in models.yaml und Anzeigename.
+# Je Modell eine Zeile in der Einstellung, die sein Hersteller fuer bekannte Sprache nennt. Die uebrigen
+# Laeufe (clean, wie-gesprochen, produkteinstellung) liegen hoechstens 0,002 WER daneben.
+STT_NAME = {
+    "cohere-transcribe-2.0": ("CohereLabs/cohere-transcribe-2.0-vllm", "Cohere Transcribe 2.0"),
+    "nemotron-3.5-transcribe-nvfp4-deutsch": ("nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-NVFP4",
+                                              "Nemotron-3.5-Transcribe-30B-A4B (NVFP4)"),
+    "nemotron-3.5-transcribe-bf16-deutsch": ("nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B",
+                                             "Nemotron-3.5-Transcribe-30B-A4B (BF16)"),
+    "whisper-large-v3": ("openai/whisper-large-v3", "Whisper large-v3"),
+    "rumble-2-flash": ("Reson8/Rumble-2-Flash", "Rumble 2 Flash"),
+    "tinyasr-fr-de": ("TelegramMessenger/TinyASR", "TinyASR (fr-de)"),
+}
+
+
+def load_stt() -> list[dict]:
+    """Je Modell der juengste FLEURS-Lauf, nur dessen `kennzahlen`; Transkripte bleiben draussen."""
+    je_modell: dict[str, dict] = {}
+    for j in sorted((TTS_RESULTS / "asr_fleurs").glob("*.json"), key=lambda p: p.stem[-10:]):
+        m = re.fullmatch(r"(.+)-(\d{4}-\d{2}-\d{2})", j.stem)
+        if not m or m.group(1) not in STT_NAME:
+            continue
+        try:
+            k = json.loads(j.read_text(encoding="utf-8"))["kennzahlen"]
+        except (OSError, json.JSONDecodeError, KeyError):
+            continue
+        repo, name = STT_NAME[m.group(1)]
+        je_modell[repo] = {"repo": repo, "name": name, "run": f"{m.group(2)}_{m.group(1)}", "kennzahlen": k}
+    return sorted(je_modell.values(), key=lambda s: s["kennzahlen"]["wer"])
 
 
 def _perf(pbs: dict) -> dict | None:

@@ -79,6 +79,7 @@ Feeds (override via env):
 |---|---|---|
 | `GUARDS_DIR` | `~/southbyte/southbyte-vllm/testplan/reports/guardrails` | guard-model field run (`*.json`) |
 | `IMAGE_RESULTS` | `~/southbyte/southbyte-image/results` | image field run (`*/summary.json`) |
+| `TTS_RESULTS` | `~/southbyte/southbyte-tts/results` | TTS runs (`*_suite_*/rescore_judge2.json`) and speech recognition (`asr_fleurs/*.json`, only the `kennzahlen` field) |
 | `REPORTS_DIR` | `~/southbyte/southbyte-vllm/testplan/reports` | LLM testplan run (latest with ≥5 model JSONs; `04_security` + `results` transcripts dropped) |
 
 TTS links out to its own published comparison

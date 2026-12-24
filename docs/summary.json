@@ -1,11 +1,12 @@
 {
   "run": "2026-lokal-judge-claude-sonnet-5",
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "counts": {
     "llm": 89,
     "guard": 18,
     "image": 16,
-    "tts": 28
+    "tts": 28,
+    "stt": 6
   },
   "url": "https://mvdb.github.io/southbyte-results/",
   "dataset": "https://huggingface.co/datasets/SouthByte/dgx-spark-eval"
