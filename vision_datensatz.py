@@ -167,7 +167,7 @@ def _lizenzdatei(quellen: list[dict]) -> str:
               "enthalten keine. Quellennachweis: Statistisches Bundesamt, Statistisches",
               "Jahrbuch 2019.\n",
               "Aufgaben, Auswahl, Zuschnitt und Manifest (die eigenen Anteile): CC BY 4.0,",
-              "SouthByte (Michael van den Berg).\n"]
+              "SouthByte.\n"]
     return "\n".join(teile)
 
 

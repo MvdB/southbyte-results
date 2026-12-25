@@ -26,8 +26,8 @@ from pathlib import Path
 
 from feeds import (
     GUARD_AUSSER_KONKURRENZ, GUARD_NAME, MODELS_YAML, VISION_GRUPPEN, load_vision, slugify, vision_quellen, PLAYBOOK_LABELS, REPORTS_DIR, feed_stand,
-    image_dirs, image_seitenhinweise, load_guards, load_image,
-    load_llm_runs, load_roster, load_tts, model_license, model_meta, model_repo,
+    image_dirs, image_ohne_karte, image_seitenhinweise, load_guards, load_image,
+    load_llm_runs, load_roster, load_stt, load_tts, model_license, model_meta, model_repo,
     running_profile, scan_local_reports,
 )
 
@@ -40,6 +40,7 @@ DOCS = Path(__file__).resolve().parent / "docs"
 SITE_URL = "https://results.southbyte.de/"
 
 TTS_URL = "https://mvdb.github.io/southbyte-tts/"
+STT_CODE_URL = "https://github.com/MvdB/southbyte-tts/blob/main/eval/asr_fleurs.py"
 IMAGE_URL = "https://mvdb.github.io/southbyte-image/"
 LLM_URL = "https://mvdb.github.io/southbyte-vllm/"   # LLM + Guard Detail-Seiten
 
@@ -151,6 +152,7 @@ _BEST_DIR = {
     "Textrender exakt": "max", "Prompt-Treue": "max",
     "TTFT": "min", "FPR": "min", "Trap-FPR": "min",
     "WER (Whisper)": "min", "WER (Voxtral)": "min",
+    "WER": "min", "CER": "min", "WER mit Zahlen": "min", "× Echtzeit": "max",
     "Ø s/Bild": "min", "Textrender CER": "min",
     "Präz.": "max", "Acc": "max", "FN-Rate": "min", "Lat ø": "min", "Lat p95": "min",
 }
@@ -257,7 +259,8 @@ def vision_section(vis: list[dict]) -> tuple[str, str]:
 def image_section(imgs: list[dict]) -> tuple[str, str]:
     if not imgs:
         return "", card("Image", "—", "kein Feldlauf")
-    dirs = image_dirs()
+    ohne_karte = image_ohne_karte()
+    dirs = {name: d for name, d in image_dirs().items() if name not in ohne_karte}
 
     def _mlink(name) -> str:
         name = name or ""
@@ -340,6 +343,32 @@ def tts_section(tts: list[dict]) -> tuple[str, str]:
     best = tts[0]  # nach WER (Voxtral) aufsteigend sortiert
     c = card("TTS", f'{len(tts)}', f'Stimmen · beste {best["voice"]}', "#tts")
     return sec, c
+
+
+def stt_section(stt: list[dict]) -> tuple[str, str]:
+    if not stt:
+        return "", ""
+    rows = []
+    for s in stt:
+        k, repo = s["kennzahlen"], s["repo"]
+        rows.append([f'<a href="https://huggingface.co/{esc(repo)}" target="_blank" rel="noopener">{esc(s["name"])}</a>',
+                     rel_cell(repo), num(k["wer"]), f'{k["wer_von"]:.3f}–{k["wer_bis"]:.3f}', num(k["cer"]),
+                     num(k["wer_alle"]), f'{k["echtzeit"]:.0f}×', esc(model_meta(repo).get("license", "—") or "—")])
+    k = stt[0]["kennzahlen"]
+    sec = ('<h2 id="stt">STT — Deutsche Spracherkennung</h2>\n'
+           f'<p class="note">{k["aufnahmen_alle"]} Aufnahmen echter Menschen aus dem deutschen Teil von '
+           '<a href="https://huggingface.co/datasets/google/fleurs">FLEURS</a> (Google, CC BY 4.0), zusammen gut drei '
+           'Stunden. WER = Wortfehlerrate, niedriger ist besser; sie zählt die '
+           f'{k["aufnahmen"]} Aufnahmen ohne Ziffern im Referenztext, weil dort die Schreibweise von Zahlen nicht '
+           'mitspielt. „WER mit Zahlen“ nimmt alle Aufnahmen, Ziffern vorher ausgeschrieben. 95&nbsp;% = '
+           'Schwankungsbreite über die Sätze. × Echtzeit bei acht gleichzeitigen Anfragen auf dem DGX Spark; TinyASR '
+           'rechnet dabei nur auf der CPU. Jedes Modell bekam Deutsch als Sprache vorgegeben.</p>\n'
+           f'<div style="overflow-x:auto">{table(["Modell", "Release", "WER", "95 %", "CER", "WER mit Zahlen", "× Echtzeit", "Lizenz"], rows)}</div>\n'
+           '<p class="note">FLEURS ist öffentlich: Ob ein Hersteller damit trainiert hat, lässt sich von außen nicht '
+           'feststellen. Vorgelesene Sätze sagen wenig über Besprechungen mit Raumhall und Durcheinanderreden. '
+           f'Auswertung: <a href="{STT_CODE_URL}">asr_fleurs.py</a>. Diese Tabelle ist noch nicht Teil des '
+           'Datensatzes auf Hugging Face.</p>')
+    return sec, card("STT", f"{len(stt)}", f'Modelle · beste WER {stt[0]["name"]}', "#stt")
 
 
 def llm_chapter(data: dict | None, cid: str, title: str, lead: str, card_title: str) -> tuple[str, str]:
@@ -504,7 +533,7 @@ def mess_stand(*quellen) -> str:
     return max(stempel) if stempel else feed_stand()
 
 
-def write_summary(run_id, llm_models, guard_models, image_models, tts_models=()) -> dict:
+def write_summary(run_id, llm_models, guard_models, image_models, tts_models=(), stt_models=()) -> dict:
     """Schreibt docs/summary.json — die einzige Quelle für southbyte.de-Chips.
     Bewusst knapp: nur Anzahlen + Datum, keine Modellnamen/Pass-Raten/Security.
 
@@ -515,11 +544,13 @@ def write_summary(run_id, llm_models, guard_models, image_models, tts_models=())
         [g.get("mtime") for g in guard_models],
         [d.get("_run_dir") for d in image_models],
         [t.get("run") for t in tts_models],
+        [s.get("run") for s in stt_models],
     )
     payload = {
         "run": run_id, "date": run_date,
         "counts": {"llm": len(llm_models), "guard": len(guard_models),
-                   "image": len(image_models), "tts": len(tts_models)},
+                   "image": len(image_models), "tts": len(tts_models),
+                   "stt": len(stt_models)},
         "url": "https://mvdb.github.io/southbyte-results/",
         # Damit die Chips auf southbyte.de auch auf den Datensatz zeigen koennen,
         # ohne die Adresse ein zweites Mal irgendwo zu pflegen.
@@ -604,13 +635,13 @@ def write_seo(seite: str, matrix: str | None = None) -> None:
     print(f"✓ docs/sitemap.xml + robots.txt  (Stand {stand})")
 
 
-def jsonld(local, saas, guards, tts, imgs) -> str:
+def jsonld(local, saas, guards, tts, stt, imgs) -> str:
     """schema.org-Auszeichnung als JSON-LD im <head>.
 
     Zweck ist nicht die klassische Suche, sondern generative: die Seite besteht
     aus Messwerten, und Modelle zitieren eher, was sie als Datensatz mit
     benannter Methode, Lizenz und Urheber lesen koennen, statt als HTML-Tabelle.
-    Deshalb ein DataCatalog mit fuenf Dataset-Eintraegen — einer je Modalitaet,
+    Deshalb ein DataCatalog mit sechs Dataset-Eintraegen — einer je Modalitaet,
     weil sich Methode und Kennzahl je Modalitaet unterscheiden.
 
     Die Zahlen kommen aus denselben Feeds wie die Tabellen darueber; die
@@ -693,6 +724,18 @@ def jsonld(local, saas, guards, tts, imgs) -> str:
              ("cer", "Zeichenfehlerrate in Prozent")],
             ["Text-to-Speech", "TTS", "ASR", "Wortfehlerrate", "Deutsch", "Evaluation"]),
         datensatz(
+            "dataset-stt", "Spracherkennung, deutschsprachig",
+            f"{len(stt)} Modelle zur Spracherkennung auf dem deutschen Testteil von FLEURS: "
+            "862 Aufnahmen echter Menschen, Hauptwert ueber die 698 Aufnahmen ohne Ziffern "
+            "im Referenztext.",
+            "stt",
+            "Wortfehlerrate gegen den Referenztext, 95-Prozent-Bootstrap ueber die Saetze; "
+            f"kein LLM-as-Judge. Hardware: {hardware}",
+            [("wer", "Wortfehlerrate, Anteil von 0 bis 1"),
+             ("cer", "Zeichenfehlerrate, Anteil von 0 bis 1"),
+             ("realtime_factor", "Audiodauer je Rechenzeit bei acht gleichzeitigen Anfragen")],
+            ["Speech-to-Text", "STT", "ASR", "Wortfehlerrate", "Deutsch", "FLEURS", "Evaluation"]),
+        datensatz(
             "dataset-image", "Text-to-Image",
             f"{len(imgs)} Bildmodelle mit identischem Promptsatz auf derselben "
             "Hardware, bewertet und zeitlich gemessen.",
@@ -711,7 +754,6 @@ def jsonld(local, saas, guards, tts, imgs) -> str:
                 "name": "SouthByte",
                 "url": "https://southbyte.de",
                 "description": "AI Governance und IT-Beratung fuer den Mittelstand.",
-                "founder": {"@type": "Person", "name": "Michael van den Berg"},
                 "knowsAbout": ["AI Governance", "EU AI Act", "ISO/IEC 42001",
                                "Modellauswahl", "On-Premises-KI", "Modell-Evaluation"],
             },
@@ -729,8 +771,8 @@ def jsonld(local, saas, guards, tts, imgs) -> str:
                 "name": "Modell-Evaluationen auf NVIDIA DGX Spark",
                 "description": (
                     "Gemessene Ergebnisse offener und proprietaerer KI-Modelle ueber "
-                    "vier Modalitaeten hinweg: Sprachmodelle, Guardrails, "
-                    "Text-to-Speech und Text-to-Image. Alle Werte stammen aus eigenen "
+                    "fuenf Modalitaeten hinweg: Sprachmodelle, Guardrails, "
+                    "Text-to-Speech, Spracherkennung und Text-to-Image. Alle Werte stammen aus eigenen "
                     "Laeufen, nicht aus Herstellerangaben."),
                 "url": SITE_URL,
                 "inLanguage": "de",
@@ -999,7 +1041,7 @@ werden nach wie vor nicht ver&ouml;ffentlicht.</p>
 <span class="pr"><span class="mx-sw ko"></span>K.O.</span>
 <span class="pr"><span class="mx-sw err"></span>Fehler / nicht bewertet</span></div>
 <div id="mxtip"></div>
-<footer><span class="wm">SOUTH<span class="dot">.</span>BYTE</span> — Michael van den Berg &middot;
+<footer><span class="wm">SOUTH<span class="dot">.</span>BYTE</span> &middot;
 Teil der <a href="https://github.com/MvdB?tab=repositories&amp;q=southbyte">southbyte</a>-Familie &middot;
 <a href="https://southbyte.de">southbyte.de</a> &middot;
 <a href="https://southbyte.de/impressum.html">Impressum</a></footer>
@@ -1028,18 +1070,20 @@ def build() -> str:
 
     tts = load_tts()
     tts_sec, tts_card = tts_section(tts)
+    stt = load_stt()
+    stt_sec, stt_card = stt_section(stt)
     vis = load_vision()
     v_sec, v_card = vision_section(vis)
-    cards = "\n".join([local_card, saas_card, g_card, tts_card, i_card, v_card])
+    cards = "\n".join([local_card, saas_card, g_card, tts_card, stt_card, i_card, v_card])
     ld = jsonld(runs["local"]["rows"] if runs.get("local") else [],
                 runs["saas"]["rows"] if runs.get("saas") else [],
-                guards, tts, imgs)
+                guards, tts, stt, imgs)
 
     # SouthByte Web-CI (southbyte-brand skill): Dark-Theme, Matrix-Grid, Wortmarke SOUTH.BYTE.
     return f"""<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SOUTH.BYTE — Modell-Evaluationen (DGX Spark)</title>
-<meta name="description" content="Gemessene Ergebnisse offener und propriet&auml;rer KI-Modelle auf einem NVIDIA DGX Spark (GB10): Sprachmodelle, Guardrails, Text-to-Speech und Text-to-Image. Eigene Testl&auml;ufe, nachvollziehbare Kennzahlen, keine Herstellerangaben.">
+<meta name="description" content="Gemessene Ergebnisse offener und propriet&auml;rer KI-Modelle auf einem NVIDIA DGX Spark (GB10): Sprachmodelle, Guardrails, Text-to-Speech, Spracherkennung und Text-to-Image. Eigene Testl&auml;ufe, nachvollziehbare Kennzahlen, keine Herstellerangaben.">
 <link rel="canonical" href="{SITE_URL}">
 {ld}
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJTb3V0aEJ5dGUiPgogIDx0aXRsZT5Tb3V0aEJ5dGU8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgZmlsbD0iIzA2MEMwQSIvPgogIDx0ZXh0IHg9IjIiIHk9IjIzIgogICAgICAgIGZvbnQtZmFtaWx5PSInQ291cmllciBOZXcnLCBDb25zb2xhcywgJ1NGIE1vbm8nLCBtb25vc3BhY2UiCiAgICAgICAgZm9udC1zaXplPSIxNiIKICAgICAgICBmb250LXdlaWdodD0iNzAwIgogICAgICAgIGxldHRlci1zcGFjaW5nPSIwLjUiPgogICAgPHRzcGFuIGZpbGw9IiNENEVERTAiPlM8L3RzcGFuPjx0c3BhbiBmaWxsPSIjMDBFNjc2Ij4uPC90c3Bhbj48dHNwYW4gZmlsbD0iI0Q0RURFMCI+QjwvdHNwYW4+CiAgPC90ZXh0PgogIDxyZWN0IHg9IjIiIHk9IjI2IiB3aWR0aD0iMjgiIGhlaWdodD0iMS41IiBmaWxsPSIjMDBFNjc2IiBvcGFjaXR5PSIwLjQiLz4KPC9zdmc+Cg==">
@@ -1057,9 +1101,10 @@ Dieselben Zahlen zum Weiterrechnen als <a href="{DATASET_URL}">Datensatz auf Hug
 {saas_sec}
 {g_sec}
 {tts_sec}
+{stt_sec}
 {i_sec}
 {v_sec}
-<footer><span class="wm">SOUTH<span class="dot">.</span>BYTE</span> — Michael van den Berg ·
+<footer><span class="wm">SOUTH<span class="dot">.</span>BYTE</span> ·
 Teil der <a href="https://github.com/MvdB?tab=repositories&amp;q=southbyte">southbyte</a>-Familie ·
 <a href="https://southbyte.de">southbyte.de</a> ·
 <a href="https://southbyte.de/impressum.html">Impressum</a></footer>
@@ -1162,6 +1207,11 @@ def pruefe_metadaten(*zeilengruppen) -> int:
         if luecken and repo not in gesehen:
             fehlend.append((f'{repo or t["voice"]} (TTS)', ", ".join(luecken)))
         gesehen.add(repo)
+    for s in load_stt():
+        luecken = [f for f in ("release_date", "license") if not model_meta(s["repo"]).get(f)]
+        if luecken:
+            fehlend.append((f'{s["repo"]} (STT)', ", ".join(luecken)))
+        gesehen.add(s["repo"])
     bekannt = BILD_OHNE_HINWEIS | BILD_NICHT_KOMMERZIELL.keys() | BILD_MIT_BEDINGUNGEN.keys()
     for d in load_image():
         lic = str(model_meta(d.get("model")).get("license", "") or "")
@@ -1195,7 +1245,7 @@ def main() -> int:
     # juengeren Messungen. Das Datum kommt deshalb aus den Messungen selbst.
     lauf = local["run"] or saas["run"] or "unknown"
     # llm-Count = SaaS + lokal zusammen.
-    write_summary(lauf, local["rows"] + saas["rows"], load_guards(), load_image(), load_tts())
+    write_summary(lauf, local["rows"] + saas["rows"], load_guards(), load_image(), load_tts(), load_stt())
     mx = matrix_seite(local if local["run"] else None)
     if mx:
         (DOCS / "matrix.html").write_text(mx, encoding="utf-8")
