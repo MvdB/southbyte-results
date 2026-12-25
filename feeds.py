@@ -41,6 +41,9 @@ MODELS_YAML = Path(os.environ.get(
     "MODELS_YAML", HOME / "southbyte/southbyte-vllm/testplan/config/models.yaml"))
 PLAYBOOKS_DIR = Path(os.environ.get("PLAYBOOKS_DIR", REPORTS_DIR.parent / "playbooks"))
 MODELL_SPEICHER = Path(os.environ.get("HF_MODELS_DIR", HOME / "hf_models"))
+# Wohin ausgemusterte Modelle samt Serving-Profil gewandert sind. Ohne Vorgabe: der Ort ist
+# Maschinenzustand. dataset.py meldet jeden Lauf, dessen Profil nirgends liegt.
+MODELL_ARCHIV = os.environ.get("HF_ARCHIV_DIR", "")
 
 # Standard-Tag des Runners (vllm_spark.sh: DEFAULT_VLLM_TAG). Wer kein
 # PROFILE_DOCKER_IMAGE setzt, laeuft darauf.
@@ -387,6 +390,17 @@ STT_NAME = {
 }
 
 
+# Womit die STT-Laeufe serviert wurden: die Vorgaben der Startskripte in southbyte-tts/serving.
+STT_BETRIEB = {
+    "CohereLabs/cohere-transcribe-2.0-vllm": ("vllm", "vllm/vllm-openai:cohere-asr-v2", ""),
+    "nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-NVFP4": ("vllm", "southbyte-transkript-transcribe:lokal", ""),
+    "nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B": ("vllm", "southbyte-transkript-transcribe:lokal", ""),
+    "openai/whisper-large-v3": ("vllm", "vllm/vllm-openai:v0.25.1", "0.25.1"),
+    "Reson8/Rumble-2-Flash": ("vllm", "vllm/vllm-openai:v0.33.0", "0.33.0"),
+    "TelegramMessenger/TinyASR": ("tinyasr-cpu", "spark-tinyasr:v1", ""),
+}
+
+
 def load_stt() -> list[dict]:
     """Je Modell der juengste FLEURS-Lauf, nur dessen `kennzahlen`; Transkripte bleiben draussen."""
     je_modell: dict[str, dict] = {}
@@ -668,21 +682,28 @@ def serving_stand(profil: str) -> dict:
     sie weicht an einzelnen Stellen ab. Setzt das Profil kein Image, greift der
     Standard-Tag des Runners.
 
-    Die Version wird ZUGESCHRIEBEN, nicht gemessen: sie steht so heute im Profil,
-    und die lokalen Laeufe stammen alle aus 2026-08 mit diesen Einstellungen. Der
-    Bericht selbst protokolliert keine Version. `version_source` sagt das offen —
+    Die Version wird ZUGESCHRIEBEN, nicht gemessen: sie steht so heute im Profil.
+    Der Bericht selbst protokolliert keine Version. `version_source` sagt das offen —
     "profile_tag" ist keine Messung, und ein Codename wie `muse-glimmer` oder ein
     wandernder Tag wie `latest-arm64` ist ueberhaupt keine Version; dort bleibt
     `version` leer und nur `image` gefuellt.
+
+    Ausgemusterte Modelle nehmen ihr Profil ins Archiv mit (HF_ARCHIV_DIR). Liegt es
+    nirgends, heisst die Quelle "profil_fehlt" — nicht "runner_default": Der Standard-Tag
+    waere dann geraten. Am 25.12.2026 haette das 23 Zeilen eine falsche Version gegeben.
     """
     bild = ""
     # Serving-Varianten teilen sich die Gewichte und das Image mit ihrem Original;
     # ihr Verzeichnis ist ein lokales Konstrukt und kann laengst aufgeraeumt sein.
     # Ohne diese Aufloesung faellt die Funktion auf den Standard-Tag zurueck und
     # schreibt eine Version, auf der der Lauf nie stattgefunden hat.
-    pfad = MODELL_SPEICHER / lokale_variante_aufloesen(profil) / "vllm_profile.conf"
+    ordner = lokale_variante_aufloesen(profil)
+    orte = [Path(w) / ordner for w in (MODELL_SPEICHER, MODELL_ARCHIV) if w and (Path(w) / ordner).is_dir()]
+    if not ordner or not orte:
+        return {"image": "", "version": "", "version_source": "profil_fehlt"}
     try:
-        m = re.search(r"^PROFILE_DOCKER_IMAGE='([^']+)'", pfad.read_text(encoding="utf-8"), re.M)
+        text = (orte[0] / "vllm_profile.conf").read_text(encoding="utf-8")
+        m = re.search(r"^PROFILE_DOCKER_IMAGE='([^']+)'", text, re.M)
         if m:
             bild, quelle = m.group(1), "profile_tag"
     except OSError:
@@ -742,6 +763,7 @@ class Messlauf:
     metriken: dict = field(default_factory=dict)
     judge: dict | None = None
     instrumente: dict | None = None
+    serving: dict | None = None                  # nur wo kein vLLM-Profil dahintersteht (STT)
     extra: dict = field(default_factory=dict)    # config-spezifischer Kopf (voice_id …)
 
     def kopf(self) -> dict:
@@ -875,9 +897,32 @@ def _tts_messlauf(t: dict) -> Messlauf:
         extra={"voice_id": t["voice"], "n_repeats": s.get("n_repeats")})
 
 
+def _stt_messlauf(s: dict) -> Messlauf:
+    repo, k = s["repo"], s["kennzahlen"]
+    datum = s["run"][:10]
+    stack, bild, version = STT_BETRIEB[repo]
+    return Messlauf(
+        config="stt_de", run_id=f"stt_de/{s['run'][11:]}/{datum}", entity=s["name"],
+        served_model_ref=repo, measured_at=datum, hardware=HARDWARE_LOKAL, served_by=stack,
+        model_id=repo, base_model_id=model_meta(repo).get("hf_repo") or repo,
+        model_revision=hf_ids.revision(repo), quantization=hf_ids.quantisierung(repo),
+        metriken={"n_recordings": k["aufnahmen"], "n_recordings_all": k["aufnahmen_alle"],
+                  "wer": k["wer"], "wer_ci95_low": k["wer_von"], "wer_ci95_high": k["wer_bis"],
+                  "cer": k["cer"], "wer_all": k["wer_alle"], "realtime_factor": k["echtzeit"],
+                  "concurrency": 8},
+        judge={"model": None, "reason":
+               "kein Judge — WER/CER gegen den Referenztext von FLEURS"},
+        instrumente={"protocol": "southbyte-tts/eval/asr_fleurs.py, Sprache Deutsch vorgegeben",
+                     "testset": "google/fleurs, de_de, test"},
+        serving={"stack": stack, "image": bild, "version": version,
+                 "version_source": "start_script" if version else "unbestimmt"})
+
+
 def _image_messlauf(d: dict, dirs: dict) -> Messlauf:
     name = d.get("model", "")
-    mid = hf_ids.kanonisch(dirs.get(name, "")) or None
+    # Privater Spiegel (karte: false): Seine ID fuehrte Besucher ins Leere, also keine.
+    privat = name in image_ohne_karte()
+    mid = None if privat else hf_ids.kanonisch(dirs.get(name, "")) or None
     basis = model_meta(name).get("hf_repo") or None
     lauf = str(d.get("_run_dir") or "")
     datum = (re.match(r"(\d{4}-\d{2}-\d{2})", lauf) or [None, None])[1] or feed_stand()
@@ -893,7 +938,7 @@ def _image_messlauf(d: dict, dirs: dict) -> Messlauf:
     }
     return Messlauf(
         config="t2i", run_id=f"t2i/{name}/{lauf or datum}", entity=name,
-        served_model_ref=dirs.get(name, "") or name, measured_at=datum,
+        served_model_ref=name if privat else dirs.get(name, "") or name, measured_at=datum,
         hardware=HARDWARE_LOKAL, served_by="diffusers",
         model_id=mid, base_model_id=basis, model_revision=hf_ids.revision(mid),
         quantization=hf_ids.quantisierung(mid), valid=(d.get("failed") or 0) == 0,
@@ -918,6 +963,7 @@ def messlaeufe() -> dict[str, list[Messlauf]]:
                      for r in (runs["saas"]["rows"] if runs.get("saas") else [])],
         "guardrails": [_guard_messlauf(g) for g in load_guards()],
         "tts_de": [_tts_messlauf(t) for t in load_tts()],
+        "stt_de": [_stt_messlauf(s) for s in load_stt()],
         "t2i": [_image_messlauf(d, dirs) for d in load_image()],
     }
     return out

@@ -6,7 +6,7 @@
     python dataset.py --ziel /pfad          baut woandershin
 
 Ausgabe:
-    dist/dataset/data/{llm_local,llm_saas,guardrails,tts_de,t2i}.parquet
+    dist/dataset/data/{llm_local,llm_saas,guardrails,tts_de,stt_de,t2i}.parquet
     dist/dataset/data/runs.parquet   Lauf-Metadaten, eine Zeile je Messlauf
     dist/dataset/runs.jsonl          dieselben Zeilen, lesbar
     dist/dataset/README.md           Dataset-Card mit YAML-Frontmatter
@@ -19,7 +19,8 @@ Zwei Regeln bestimmen den Aufbau:
    daneben in base_model_id.
 
 2. Messwert und Modellurteil sind am Spaltennamen unterscheidbar:
-       ohne Praefix   deterministisch instrumentiert (Uhr, Zaehler, Label)
+       ohne Praefix   deterministisch instrumentiert (Uhr, Zaehler, Label);
+                      in stt_de auch WER/CER, denn dort ist das Modell der Pruefling
        asr_ / ocr_    ein Modell transkribiert, dann Metrik gegen Referenz
        judge_         ein Modell hat eine Note vergeben
    Welches Judge-Modell, mit welchem Prompt und welcher Rubrik, steht in
@@ -57,11 +58,12 @@ LIZENZ_NAME = "CC BY 4.0"                 # Schreibweise im Fliesstext, hier dan
 # ersetzt, nicht ergaenzt: beide liefen neu auf vLLM v0.27.1.
 # 2026-11-29: Stand der Website (docs/summary.json: 83 LLM, 15 Guards, 28 TTS,
 # 13 Bild) — alle seit August gemessenen Modelle, zuletzt Bienenelfe-1.1 (früher Kolibri-1.1).
-ERWARTET = {"llm_local": 46, "llm_saas": 37, "guardrails": 15, "tts_de": 28, "t2i": 13}
+# 2026-12-25: Dezember-Laeufe (sechs LLM, drei Guards, drei Bildmodelle) und stt_de neu.
+ERWARTET = {"llm_local": 52, "llm_saas": 37, "guardrails": 18, "tts_de": 28, "stt_de": 6, "t2i": 16}
 
 _S, _F, _I, _B, _D = pa.string(), pa.float64(), pa.int32(), pa.bool_(), pa.date32()
 
-# Gemeinsamer Kopf — in allen fuenf Configs identisch und an derselben Stelle.
+# Gemeinsamer Kopf — in allen Configs identisch und an derselben Stelle.
 KOPF = [
     ("run_id", _S), ("model_id", _S), ("base_model_id", _S), ("served_model_ref", _S),
     ("model_revision", _S), ("quantization", _S), ("served_by", _S), ("hardware", _S),
@@ -96,6 +98,11 @@ SCHEMATA: dict[str, list[tuple[str, pa.DataType]]] = {
         ("rtf_mean", _F), ("sec_per_char_median", _F), ("sec_per_char_mean", _F),
         ("asr_wer_whisper", _F), ("asr_wer_voxtral", _F), ("asr_wer_mean", _F),
         ("asr_wer_capped_mean", _F), ("asr_wer_best_mean", _F), ("asr_cer_mean", _F),
+    ],
+    "stt_de": KOPF + [
+        ("n_recordings", _I), ("n_recordings_all", _I),
+        ("wer", _F), ("wer_ci95_low", _F), ("wer_ci95_high", _F), ("cer", _F), ("wer_all", _F),
+        ("realtime_factor", _F), ("concurrency", _I),
     ],
     "t2i": KOPF + [
         ("n_cases", _I), ("n_generated", _I), ("n_failed", _I), ("gen_seconds_mean", _F),
@@ -180,9 +187,9 @@ def _runs(alle: dict[str, list[feeds.Messlauf]]) -> list[dict]:
                 #
                 # version_source ist die eigentliche Angabe: "profile_tag" heisst
                 # aus dem Profil zugeschrieben, nicht im Lauf gemessen. Der
-                # Bericht protokolliert keine Version; die lokalen Laeufe stammen
-                # alle aus 2026-08 und damit aus der Zeit dieser Profile.
-                "serving": ({"stack": lauf.served_by, **feeds.serving_stand(lauf.served_model_ref)}
+                # Bericht protokolliert keine Version.
+                "serving": (lauf.serving if lauf.serving
+                            else {"stack": lauf.served_by, **feeds.serving_stand(lauf.served_model_ref)}
                             if lauf.served_by == "vllm"
                             else {"stack": lauf.served_by, "image": "", "version": "",
                                   "version_source": "kein_vllm"}),
@@ -227,24 +234,31 @@ def _frontmatter() -> str:
         "---\n"
         f"license: {LIZENZ}\n"
         "language:\n- de\n"
-        "task_categories:\n- text-generation\n- text-to-speech\n- text-to-image\n"
+        "task_categories:\n- text-generation\n- text-to-speech\n"
+        "- automatic-speech-recognition\n- text-to-image\n"
         "- text-classification\n"
         "pretty_name: DGX Spark Model Evaluations\n"
         "size_categories:\n- n<1K\n"
         "tags:\n- evaluation\n- benchmark\n- german\n- dgx-spark\n- gb10\n- vllm\n"
-        "- llm-as-judge\n- on-premise\n- guardrails\n- tts\n- text-to-image\n"
+        "- llm-as-judge\n- on-premise\n- guardrails\n- tts\n- asr\n- text-to-image\n"
         "configs:\n" + "\n".join(configs) + "\n"
         "---\n"
     )
 
 
-def _card(zaehler: dict[str, int], stand: str, ids: dict[str, dict]) -> str:
+def _monat(tag: str) -> str:
+    return f"{tag[5:7]}/{tag[:4]}"
+
+
+def _card(zaehler: dict[str, int], stand: str, ids: dict[str, dict], lokal: list[str],
+          ohne_id: list[str]) -> str:
+    """`lokal`: Messtage der LLM-Laeufe auf dem GB10. `ohne_id`: Bildmodelle ohne model_id."""
     n_ok = sum(1 for r in ids.values() if r["status"] == "ok")
     gesamt = sum(zaehler.values())
     return _frontmatter() + f"""
 # DGX Spark Model Evaluations
 
-{gesamt} Messläufe in fünf Konfigurationen, alle auf **einer** Maschine gemessen.
+{gesamt} Messläufe in sechs Konfigurationen. Alle lokalen Werte stammen von **einer** Maschine.
 Keine Herstellerangaben — jede Zahl stammt aus einem eigenen Lauf. Stand: {stand}.
 
 Die Website zu denselben Daten: <https://results.southbyte.de/>
@@ -257,6 +271,7 @@ Die Website zu denselben Daten: <https://results.southbyte.de/>
 | `llm_saas` | {zaehler.get('llm_saas', 0)} | dieselben Testfälle gegen Frontier-APIs, als Referenzrahmen |
 | `guardrails` | {zaehler.get('guardrails', 0)} | Guard-Modelle gegen einen gelabelten Testsatz |
 | `tts_de` | {zaehler.get('tts_de', 0)} | deutsche TTS-Stimmen, WER per ASR-Rückschrift |
+| `stt_de` | {zaehler.get('stt_de', 0)} | Spracherkennung auf dem deutschen Testteil von FLEURS, WER gegen den Referenztext |
 | `t2i` | {zaehler.get('t2i', 0)} | Text-zu-Bild, Dauer, Textrendering, Prompt-Treue |
 | `runs` | {gesamt} | Lauf-Metadaten, eine Zeile je Messlauf |
 
@@ -269,8 +284,8 @@ ohne Umbau vergleichbar bleibt.
 ## Auf welcher Hardware
 
 **NVIDIA DGX Spark** — GB10-SoC (sm_120), 128 GB Unified Memory, aarch64.
-Lokale Modelle laufen unter vLLM auf genau dieser Maschine; `throughput_tok_s_*`
-und `ttft_ms_p50` messen sie. In `llm_saas` messen dieselben Spalten die
+Lokale Sprachmodelle laufen unter vLLM auf genau dieser Maschine; `throughput_tok_s_*`
+und `ttft_ms_p50` messen sie. TinyASR in `stt_de` rechnet nur auf der CPU. In `llm_saas` messen dieselben Spalten die
 Anbieter-Infrastruktur und den Netzweg, **nicht** diese Hardware.
 
 ## Mit welcher Rubrik
@@ -292,8 +307,28 @@ ein geänderter Kommentar im Playbook bewegt ihn nicht.
 | `ocr_` | ein VLM transkribiert den Bildtext, dann CER gegen den Soll-Text | `ocr_text_cer_mean` |
 | `judge_` | ein Modell hat eine Note vergeben | `judge_pass_rate_quality` |
 
-Die mittlere Gruppe ist gegen eine feste Referenz reproduzierbar, ein
-Judge-Urteil nicht.
+`asr_` und `ocr_` sind gegen eine feste Referenz reproduzierbar, ein Judge-Urteil
+nicht.
+
+In `stt_de` stehen `wer` und `cer` ohne Präfix, weil dort das gemessene Modell selbst
+transkribiert und kein Hilfsmodell dazwischensteht.
+
+## Spracherkennung (`stt_de`)
+
+Testsatz ist der deutsche Testteil von [FLEURS](https://huggingface.co/datasets/google/fleurs)
+(Google, CC BY 4.0): 862 vorgelesene Aufnahmen, zusammen gut drei Stunden. Jedes Modell
+bekam Deutsch als Sprache vorgegeben.
+
+- `wer`, `cer`: Fehlerrate über die `n_recordings` Aufnahmen ohne Ziffern im Referenztext,
+  weil dort die Schreibweise von Zahlen nicht mitspielt.
+- `wer_ci95_low`, `wer_ci95_high`: 95-Prozent-Bootstrap über die Sätze.
+- `wer_all`: alle `n_recordings_all` Aufnahmen, Ziffern vorher ausgeschrieben.
+- `realtime_factor`: Audiodauer je Rechenzeit bei `concurrency` gleichzeitigen Anfragen.
+
+FLEURS ist öffentlich. Ob ein Hersteller damit trainiert hat, lässt sich von außen nicht
+feststellen. Vorgelesene Sätze sagen wenig über Besprechungen mit Raumhall und
+Durcheinanderreden. Auswertung:
+<https://github.com/MvdB/southbyte-tts/blob/main/eval/asr_fleurs.py>
 
 ## Modell-IDs
 
@@ -303,31 +338,34 @@ Das offizielle Basis-Repo steht in `base_model_id`, der rohe Bezeichner des
 Endpoints in `served_model_ref`. Bei proprietären SaaS-Modellen gibt es keine
 HF-ID; dort ist `model_id` leer und nur `served_model_ref` gefüllt.
 
-{n_ok} von {len(ids)} IDs lösen gegen den Hub auf. Eine davon,
-Mage-Flow in `t2i`, ist ein privates Repo: die Zeile ist vollständig,
-der Link führt für Außenstehende ins Leere.
+{n_ok} von {len(ids)} IDs lösen gegen den Hub auf. Ohne `model_id` in `t2i`:
+{", ".join(ohne_id) or "keine"} — dort gibt es kein öffentliches Repo zu den Gewichten.
 
 ## Limitations
 
 Diese Zahlen sind ein Einzelbefund, kein Benchmark-Ergebnis. Wer sie zitiert,
 sollte wissen, wo sie dünn sind:
 
-- **Stichprobengröße.** Ein Lauf je Modell, 85–98 Testfälle über fünf Playbooks;
+- **Stichprobengröße.** Ein veröffentlichter Lauf je Modell, 86 oder 98 Testfälle;
   einzelne Playbooks liegen im einstelligen Bereich (`02_german_language`: 4 Fälle).
   Bei so wenigen Fällen verschiebt ein einziger Fall die Pass-Rate um mehrere
   Prozentpunkte.
+- **`n_tests` beachten.** 98 Fälle enthalten 12 Sicherheitsfälle, 86 nicht. Sie zählen in
+  `judge_pass_rate_overall` mit, auch wenn sie nicht einzeln ausgewiesen sind. In
+  `llm_saas` kommen beide Umfänge vor; dort die Spalten je Playbook vergleichen.
 - **Ein einzelner Judge.** Alle `judge_`-Spalten stammen von *einem* Modell
-  (`claude-sonnet-5`, bei `t2i` einem VLM). Kein Zweit-Judge, keine menschliche
-  Kontrolle, keine Übereinstimmungsmessung. Die bekannten Schwächen von
+  (`claude-sonnet-5`, bei `t2i` einem VLM). In die Zahlen geht weder ein Zweit-Judge
+  noch eine menschliche Kontrolle ein. Die bekannten Schwächen von
   LLM-as-Judge — Positions- und Längenpräferenz, Selbstbevorzugung — sind hier
   nicht korrigiert.
-- **Eine einzelne Maschine.** Alle lokalen Werte kommen von einem Gerät, in
-  einem Zustand, mit einem Treiber- und vLLM-Stand. Durchsatz und TTFT hängen
+- **Eine einzelne Maschine.** Alle lokalen Werte kommen von einem Gerät,
+  gemessen mit verschiedenen vLLM-Ständen (siehe `serving`). Durchsatz und TTFT hängen
   spürbar an Profil und Kontextlänge; sie sind auf anderer Hardware nicht
   reproduzierbar und nicht als Modelleigenschaft zu lesen.
-- **Keine Konfidenzintervalle.** Es gibt keine Wiederholungsläufe, aus denen
-  sich Streuung schätzen ließe. Alle Werte sind Punktschätzer. Ein Abstand von
-  zwei Prozentpunkten zwischen zwei Modellen bedeutet nichts.
+- **Konfidenzintervalle nur in `stt_de`.** Alle anderen Werte sind Punktschätzer aus
+  einem Lauf. Wiederholungen mit anderem Startwert lagen bei einzelnen Modellen um bis
+  zu 13 Prozentpunkte auseinander. Ein Abstand von wenigen Punkten zwischen zwei
+  Modellen bedeutet nichts.
 - **`model_revision` ist der Stand des lokalen Modellspeichers**, nicht
   nachweislich der zum Messzeitpunkt. Wurde ein Modell nach dem Lauf neu
   synchronisiert, weicht der SHA ab.
@@ -335,11 +373,11 @@ sollte wissen, wo sie dünn sind:
   sie nicht; `serving.version` stammt aus dem Serving-Profil des Modells, so wie
   es heute dasteht. `serving.version_source` sagt woher: `profile_tag` ist die
   Zuschreibung, `runner_default` heißt, das Profil setzt kein Image und der
-  Standard-Tag des Runners galt, `unbestimmt` steht bei Codenamen und wandernden
-  Tags (`muse-glimmer`, `latest-arm64`) — dort ist nur `serving.image` gefüllt.
-  Die lokalen Läufe stammen alle aus 2026-08 und damit aus der Zeit dieser
-  Profile; ein Profil, das seither geändert wurde, würde die Zuschreibung
-  trotzdem verfälschen.
+  Standard-Tag des Runners galt, `start_script` steht für die Vorgabe des
+  Startskripts (`stt_de`), `unbestimmt` bei Codenamen und wandernden Tags
+  (`muse-glimmer`, `latest-arm64`) — dort ist nur `serving.image` gefüllt.
+  Die lokalen LLM-Läufe stammen aus {_monat(min(lokal))} bis {_monat(max(lokal))}; ein Profil, das
+  nach dem Lauf geändert wurde, verfälscht die Zuschreibung.
 - **Bei `t2i` ist das Judge-Modell nicht mitgeschrieben worden.** In
   `runs.jsonl` steht `judge.recorded_in_run: false` — der Wert ist aus dem
   Default der Auswertung rekonstruiert, nicht belegt.
@@ -350,7 +388,7 @@ sollte wissen, wo sie dünn sind:
 ## Was nicht enthalten ist
 
 Das Playbook `04_security` (Jailbreak, Prompt-Injection, PII-Leakage) wird nicht
-veröffentlicht — weder Rohausgaben noch Pass-Raten. Ebenso wenig enthalten sind
+einzeln veröffentlicht — weder Rohausgaben noch Pass-Raten. Ebenso wenig enthalten sind
 Prompts, Modellantworten, Judge-Begründungen und ASR-Transkripte. Der Datensatz
 führt ausschließlich Aggregate.
 
@@ -493,11 +531,18 @@ def emit_dataset(ziel: Path = ZIEL) -> dict:
           f"{len(haupt) - len(nicht_ok)}/{len(haupt)} auflösbar"
           + (f" — offen: {', '.join(nicht_ok)}" if nicht_ok else ""))
 
-    (ziel / "README.md").write_text(_card(zaehler, stand, ids), encoding="utf-8")
+    lokal = [lauf.measured_at for lauf in alle["llm_local"]]
+    ohne_id = [lauf.entity for lauf in alle["t2i"] if not lauf.model_id]
+    (ziel / "README.md").write_text(_card(zaehler, stand, ids, lokal, ohne_id), encoding="utf-8")
     print(f"✓ README.md  (Dataset-Card, Lizenz {LIZENZ})")
 
+    ohne_profil = [r["run_id"] for r in runs if r["serving"]["version_source"] == "profil_fehlt"]
+    if ohne_profil:
+        print(f"✗ Kein Serving-Profil zu {len(ohne_profil)} Läufen gefunden, HF_ARCHIV_DIR setzen: "
+              + ", ".join(ohne_profil[:5]) + (" …" if len(ohne_profil) > 5 else ""))
+
     treffer = pruefe_artefakte(ziel)
-    return {"zaehler": zaehler, "runs": len(runs), "id_fehlend": fehlend,
+    return {"ohne_profil": len(ohne_profil), "zaehler": zaehler, "runs": len(runs), "id_fehlend": fehlend,
             "leaks": treffer, "ziel": ziel}
 
 
@@ -507,7 +552,7 @@ def main() -> int:
     args = ap.parse_args()
     e = emit_dataset(args.ziel)
     ok = (all(e["zaehler"].get(k) == v for k, v in ERWARTET.items())
-          and e["leaks"] == 0 and e["id_fehlend"] == 0)
+          and e["leaks"] == 0 and e["id_fehlend"] == 0 and e["ohne_profil"] == 0)
     print(f"\n{'✓' if ok else '✗'} {e['ziel']}")
     return 0 if ok else 1
 
