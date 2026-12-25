@@ -58,8 +58,9 @@ LIZENZ_NAME = "CC BY 4.0"                 # Schreibweise im Fliesstext, hier dan
 # ersetzt, nicht ergaenzt: beide liefen neu auf vLLM v0.27.1.
 # 2026-11-29: Stand der Website (docs/summary.json: 83 LLM, 15 Guards, 28 TTS,
 # 13 Bild) — alle seit August gemessenen Modelle, zuletzt Bienenelfe-1.1 (früher Kolibri-1.1).
-# 2026-12-25: Dezember-Laeufe (sechs LLM, drei Guards, drei Bildmodelle) und stt_de neu.
-ERWARTET = {"llm_local": 52, "llm_saas": 37, "guardrails": 18, "tts_de": 28, "stt_de": 6, "t2i": 16}
+# 2026-12-25: Dezember-Laeufe (sechs LLM, drei Guards, drei Bildmodelle) und stt_de neu,
+# am selben Tag zwoelf SaaS-Modelle.
+ERWARTET = {"llm_local": 52, "llm_saas": 49, "guardrails": 18, "tts_de": 28, "stt_de": 6, "t2i": 16}
 
 _S, _F, _I, _B, _D = pa.string(), pa.float64(), pa.int32(), pa.bool_(), pa.date32()
 
@@ -381,6 +382,11 @@ sollte wissen, wo sie dünn sind:
 - **Bei `t2i` ist das Judge-Modell nicht mitgeschrieben worden.** In
   `runs.jsonl` steht `judge.recorded_in_run: false` — der Wert ist aus dem
   Default der Auswertung rekonstruiert, nicht belegt.
+- **Denkstufen in `llm_saas` sind nicht einheitlich.** Läufe ab 25.12.2026 nutzen `medium`,
+  bei DeepSeek-V4.1-Flash, Qwen4-Max, GLM-5.4 und Mistral-5-Flash `high`, weil es dort
+  kein `medium` gibt. Ältere Läufe nutzen die Vorgabe des Anbieters.
+- **`ttft_ms_p50` bei unsichtbarem Denken.** Streamt ein Anbieter die Denktokens nicht,
+  enthält der Wert die Denkzeit. Ins Tempo gehen ab 25.12.2026 nur sichtbare Tokens ein.
 - **SaaS-Modelle sind bewegliche Ziele.** Hinter einem API-Namen kann jederzeit
   ein anderes Gewicht stehen. `llm_saas` beschreibt einen Endpoint zu einem
   Zeitpunkt, kein Modell.
