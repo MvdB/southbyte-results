@@ -38,8 +38,8 @@ through.
 
 ## The dataset
 
-`dataset.py` emits the same numbers the website shows, as five Parquet configs
-(`llm_local`, `llm_saas`, `guardrails`, `tts_de`, `t2i`) plus `runs.jsonl` with
+`dataset.py` emits the same numbers the website shows, as six Parquet configs
+(`llm_local`, `llm_saas`, `guardrails`, `tts_de`, `stt_de`, `t2i`) plus `runs.jsonl` with
 one row of run metadata per measurement.
 
 Two rules shape it:
@@ -81,6 +81,9 @@ Feeds (override via env):
 | `IMAGE_RESULTS` | `~/southbyte/southbyte-image/results` | image field run (`*/summary.json`) |
 | `TTS_RESULTS` | `~/southbyte/southbyte-tts/results` | TTS runs (`*_suite_*/rescore_judge2.json`) and speech recognition (`asr_fleurs/*.json`, only the `kennzahlen` field) |
 | `REPORTS_DIR` | `~/southbyte/southbyte-vllm/testplan/reports` | LLM testplan run (latest with ≥5 model JSONs; `04_security` + `results` transcripts dropped) |
+
+| `HF_MODELS_DIR` | `~/hf_models` | serving profile per model (`vllm_profile.conf`), for the vLLM version in `runs.jsonl` |
+| `HF_ARCHIV_DIR` | *(none)* | where retired models went, with their profiles; the dataset build fails when a profile is in neither place |
 
 TTS links out to its own published comparison
 ([mvdb.github.io/southbyte-tts](https://mvdb.github.io/southbyte-tts/)).

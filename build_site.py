@@ -366,8 +366,7 @@ def stt_section(stt: list[dict]) -> tuple[str, str]:
            f'<div style="overflow-x:auto">{table(["Modell", "Release", "WER", "95 %", "CER", "WER mit Zahlen", "× Echtzeit", "Lizenz"], rows)}</div>\n'
            '<p class="note">FLEURS ist öffentlich: Ob ein Hersteller damit trainiert hat, lässt sich von außen nicht '
            'feststellen. Vorgelesene Sätze sagen wenig über Besprechungen mit Raumhall und Durcheinanderreden. '
-           f'Auswertung: <a href="{STT_CODE_URL}">asr_fleurs.py</a>. Diese Tabelle ist noch nicht Teil des '
-           'Datensatzes auf Hugging Face.</p>')
+           f'Auswertung: <a href="{STT_CODE_URL}">asr_fleurs.py</a>.</p>')
     return sec, card("STT", f"{len(stt)}", f'Modelle · beste WER {stt[0]["name"]}', "#stt")
 
 
