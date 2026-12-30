@@ -340,6 +340,13 @@ def tts_section(tts: list[dict]) -> tuple[str, str]:
         if betroffen:
             sec += (f'\n<p class="note"><strong>Nicht-kommerzielle Lizenz:</strong> {esc(" · ".join(betroffen))} '
                     f'({esc(bez)}) — das Modell darf nur nicht-kommerziell genutzt werden.</p>')
+    for lic_key, (bez, bedingung) in TTS_MIT_BEDINGUNGEN.items():
+        betroffen = sorted({repo for t in tts
+                            if str(model_meta(repo := (t.get("hf") or "").replace("https://huggingface.co/", ""))
+                                   .get("license", "")) == lic_key})
+        if betroffen:
+            sec += (f'\n<p class="note"><strong>Lizenz mit Bedingungen:</strong> {esc(" · ".join(betroffen))} '
+                    f'({esc(bez)}) — nicht-kommerziell erlaubt; {esc(bedingung)}.</p>')
     best = tts[0]  # nach WER (Voxtral) aufsteigend sortiert
     c = card("TTS", f'{len(tts)}', f'Stimmen · beste {best["voice"]}', "#tts")
     return sec, c
@@ -1116,6 +1123,14 @@ Teil der <a href="https://github.com/MvdB?tab=repositories&amp;q=southbyte">sout
 
 # Nicht-kommerzielle Lizenzen von TTS-Engines: Kennung in models.yaml → Bezeichnung im Hinweis.
 TTS_NICHT_KOMMERZIELL = {"cc-by-nc-4.0": "CC BY-NC 4.0"}
+# Lizenzen von TTS-Engines mit Umsatzgrenze (jeweils Abschnitt 5, "Threshold").
+TTS_MIT_BEDINGUNGEN = {
+    "neutts-open-license-1.1": ("NeuTTS Open License 1.1",
+                                "kommerzielle Nutzung von Modell und erzeugtem Audio nur für Anwender unter "
+                                "1 Mio. US-Dollar Jahresumsatz"),
+    "lfm1.0": ("LFM Open License 1.0",
+               "kommerzielle Nutzung nur für Anwender unter 10 Mio. US-Dollar Jahresumsatz"),
+}
 
 # Lizenzklassen der Bildmodelle (Gegenstueck zu eval/make_docs.py in southbyte-image).
 # Jede Lizenz eines gezeigten Bildmodells muss in genau einer davon stehen, sonst
